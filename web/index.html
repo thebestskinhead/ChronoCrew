@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>排班系统</title>
+  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <div class="bg-overlay"></div>
+
+    <el-container class="main-container">
+      <el-header class="header">
+        <img src="assets/logo.svg" v-if="logo" class="logo"/>
+        <h1>{{ title }}</h1>
+      </el-header>
+
+      <el-main>
+        <!-- 参数面板 -->
+        <el-card shadow="hover" class="panel">
+          <el-form :model="req" label-width="100px" size="large">
+            <el-form-item label="教学周">
+              <el-input-number v-model="req.week" :min="1" :max="30" />
+            </el-form-item>
+            <el-form-item label="勾选天数">
+              <el-checkbox-group v-model="req.days">
+                <el-checkbox v-for="d in 5" :key="d" :label="d">{{ '周'+'一二三四五'[d-1] }}</el-checkbox>
+              </el-checkbox-group>
+            </el-form-item>
+            <el-form-item label="每格人数">
+              <el-input-number v-model="req.need_per_cell" :min="1" :max="5" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" size="large" @click="preview" :loading="loading">✨ 生成预览</el-button>
+              <el-button type="success" size="large" @click="confirm" :disabled="!canConfirm" :loading="confirming">📥 确认定稿</el-button>
+            </el-form-item>
+          </el-form>
+        </el-card>
+
+        <!-- 预览表格 -->
+        <el-card v-if="grid.length" shadow="hover" class="panel grid-card">
+          <template #header>
+            <span>📅 排班预览</span>
+            <el-button text @click="reRoll" style="float: right">🔄 重刷</el-button>
+          </template>
+          <table class="grid-table">
+            <thead>
+              <tr><th>节次</th><th v-for="d in 5" :key="d">{{ '周'+'一二三四五'[d-1] }}</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in 4" :key="p">
+                <td>第{{ p }}节</td>
+                <td v-for="d in 5" :key="d">
+                  <div v-if="grid[d-1][p-1].names.length" class="names">
+                    <el-tag v-for="n in grid[d-1][p-1].names" :key="n" size="small">{{ n }}</el-tag>
+                  </div>
+                  <el-text v-else type="info" class="empty">-- 空 --</el-text>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </el-card>
+
+        <!-- 结果提示 -->
+        <el-alert v-if="tip.msg" :title="tip.msg" :type="tip.type" class="tip" show-icon />
+      </el-main>
+    </el-container>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://unpkg.com/element-plus/dist/index.full.js"></script>
+  <script src="config.js"></script>
+  <script>
+    const { createApp, reactive, ref } = Vue;
+    createApp({
+      setup() {
+        const logo = ref(true);
+        const title = ref(window.APP_CONFIG.TITLE);
+        const req = reactive({
+          week: 7,
+          days: [1, 3, 5],
+          need_per_cell: 2
+        });
+        const grid = ref([]);
+        const loading = ref(false);
+        const confirming = ref(false);
+        const canConfirm = ref(false);
+        const tip = ref({ msg: '', type: 'success' });
+
+        const showTip = (msg, type = 'success') => {
+          tip.value = { msg, type };
+          setTimeout(() => tip.value.msg = '', 3000);
+        };
+
+        const api = async (url, body) => {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          }).then(r => r.json());
+          if (res.code !== 0) throw new Error(res.msg);
+          return res.data;
+        };
+
+        const preview = async () => {
+          loading.value = true;
+          try {
+            const data = await api('/api/schedule/preview', req);
+            grid.value = data.grid;
+            canConfirm.value = true;
+            showTip('预览已更新！');
+          } catch (e) {
+            showTip(e.message || '预览失败', 'error');
+          } finally {
+            loading.value = false;
+          }
+        };
+
+        const confirm = async () => {
+          confirming.value = true;
+          try {
+            const data = await api('/api/schedule/confirm', { ...req, grid: grid.value });
+            showTip('定稿成功！正在下载...');
+            window.open(data.file_url, '_blank');
+          } catch (e) {
+            showTip(e.message || '确认失败', 'error');
+          } finally {
+            confirming.value = false;
+          }
+        };
+
+        const reRoll = () => preview();
+
+        // 初始化背景
+        document.documentElement.style.setProperty('--primary-color', window.APP_CONFIG.PRIMARY_COLOR);
+        const bg = window.APP_CONFIG.BG_URL;
+        if (bg) document.body.style.backgroundImage = `url(${bg})`;
+
+        return { logo, title, req, grid, loading, confirming, canConfirm, tip, preview, confirm, reRoll };
+      }
+    }).use(ElementPlus).mount('#app');
+  </script>
+</body>
+</html>
